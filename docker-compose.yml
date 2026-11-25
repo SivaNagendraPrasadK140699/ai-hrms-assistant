@@ -1,0 +1,24 @@
+# Phase 1: only PostgreSQL runs in Docker. The backend and frontend run
+# locally so you can see logs and hot-reload easily. In Phase 7 we add
+# backend, frontend and mcp-server services here.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hrms-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hrms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hrms_password}
+      POSTGRES_DB: ${POSTGRES_DB:-hrms_assistant}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hrms} -d ${POSTGRES_DB:-hrms_assistant}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres_data:

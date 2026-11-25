@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8.3
+# HTTP client used by FastAPI's TestClient (Starlette now prefers httpx2 over httpx).
+httpx2>=2.0
