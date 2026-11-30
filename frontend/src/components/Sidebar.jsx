@@ -13,6 +13,8 @@ export default function Sidebar({
   onSelect,
   onNewConversation,
   disabled,
+  user,
+  onLogout,
 }) {
   return (
     <aside className="sidebar">
@@ -39,6 +41,16 @@ export default function Sidebar({
           </button>
         ))}
       </nav>
+
+      <div className="sidebar-footer">
+        <div className="sidebar-user">
+          <span className="sidebar-user-name">{user.full_name}</span>
+          <span className="sidebar-user-role">{user.role}</span>
+        </div>
+        <button className="logout-btn" onClick={onLogout}>
+          Log out
+        </button>
+      </div>
     </aside>
   );
 }

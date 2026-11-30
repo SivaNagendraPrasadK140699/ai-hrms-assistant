@@ -2,6 +2,9 @@
 
 Routes call this service; the service talks to the database. Routes never
 touch the ORM directly, which keeps HTTP concerns and business rules apart.
+
+A ChatService instance acts for ONE user. Every query filters by that user,
+so one user can never read or write another user's conversations.
 """
 
 import logging
@@ -11,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.conversation import Conversation, Message, MessageRole, utcnow
+from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -18,12 +22,17 @@ TITLE_MAX_LENGTH = 60
 
 
 class ConversationNotFoundError(Exception):
-    """Raised when a conversation id does not exist."""
+    """The conversation does not exist OR belongs to someone else.
+
+    Both cases are deliberately reported the same way (HTTP 404), so a user
+    cannot probe which conversation ids exist.
+    """
 
 
 class ChatService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, user: User) -> None:
         self.db = db
+        self.user = user
 
     # ---- Public API -------------------------------------------------------
 
@@ -32,9 +41,9 @@ class ChatService:
     ) -> tuple[Conversation, Message, Message]:
         """Store the user's message, generate a reply, store it, return all three."""
         if conversation_id is None:
-            conversation = Conversation(title=self._make_title(text))
+            conversation = Conversation(user_id=self.user.id, title=self._make_title(text))
             self.db.add(conversation)
-            logger.info("Starting new conversation")
+            logger.info("User %s started a new conversation", self.user.id)
         else:
             conversation = self.get_conversation(conversation_id)
 
@@ -54,11 +63,19 @@ class ChatService:
         return conversation, user_message, assistant_message
 
     def list_conversations(self) -> list[Conversation]:
-        stmt = select(Conversation).order_by(Conversation.updated_at.desc())
+        stmt = (
+            select(Conversation)
+            .where(Conversation.user_id == self.user.id)
+            .order_by(Conversation.updated_at.desc())
+        )
         return list(self.db.scalars(stmt))
 
     def get_conversation(self, conversation_id: uuid.UUID) -> Conversation:
-        conversation = self.db.get(Conversation, conversation_id)
+        stmt = select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.user_id == self.user.id,
+        )
+        conversation = self.db.scalar(stmt)
         if conversation is None:
             raise ConversationNotFoundError(str(conversation_id))
         return conversation

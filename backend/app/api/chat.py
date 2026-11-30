@@ -1,4 +1,4 @@
-"""Chat & conversation endpoints.
+"""Chat & conversation endpoints (login required).
 
 These functions only translate between HTTP and the ChatService:
 validate input (Pydantic does it automatically), call the service,
@@ -10,7 +10,9 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_current_user
 from app.database.session import get_db
+from app.models.user import User
 from app.schemas.chat import (
     ChatRequest,
     ChatResponse,
@@ -23,8 +25,12 @@ from app.services.chat_service import ChatService, ConversationNotFoundError
 router = APIRouter(prefix="/api", tags=["chat"])
 
 
-def get_chat_service(db: Session = Depends(get_db)) -> ChatService:
-    return ChatService(db)
+def get_chat_service(
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+) -> ChatService:
+    # The service is created for ONE user, so every query it runs is
+    # automatically limited to that user's conversations.
+    return ChatService(db, current_user)
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -48,7 +54,7 @@ def send_message(
 
 @router.get("/conversations", response_model=list[ConversationSummary])
 def list_conversations(service: ChatService = Depends(get_chat_service)):
-    """List conversations, most recently active first."""
+    """List the current user's conversations, most recently active first."""
     return service.list_conversations()
 
 
@@ -56,7 +62,7 @@ def list_conversations(service: ChatService = Depends(get_chat_service)):
 def get_conversation(
     conversation_id: uuid.UUID, service: ChatService = Depends(get_chat_service)
 ):
-    """Get one conversation with all of its messages."""
+    """Get one of the current user's conversations with all of its messages."""
     try:
         return service.get_conversation(conversation_id)
     except ConversationNotFoundError:

@@ -12,7 +12,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
-from app.database.base import Base
 
 settings = get_settings()
 
@@ -39,13 +38,5 @@ def get_db() -> Generator[Session, None, None]:
     finally:
         db.close()
 
-
-def init_db() -> None:
-    """Create tables that do not exist yet.
-
-    Fine for Phase 1. From Phase 2 onward (when we add users and change the
-    schema) we will replace this with Alembic migrations.
-    """
-    from app import models  # noqa: F401  (importing registers the models on Base)
-
-    Base.metadata.create_all(bind=engine)
+# Tables are created and changed by Alembic migrations, not by the app:
+#     alembic upgrade head
