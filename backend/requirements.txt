@@ -9,3 +9,5 @@ alembic>=1.14
 # Authentication: JWT tokens + Argon2 password hashing
 PyJWT>=2.10
 pwdlib[argon2]>=0.2
+# LLM client. Works with OpenAI and any OpenAI-compatible server (Ollama, etc.)
+openai>=1.60

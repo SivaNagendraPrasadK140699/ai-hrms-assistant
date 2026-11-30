@@ -359,6 +359,12 @@ button:disabled {
   animation-delay: 0.4s;
 }
 
+.typing-note {
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 @keyframes blink {
   0%, 80%, 100% { opacity: 0.25; }
   40% { opacity: 1; }

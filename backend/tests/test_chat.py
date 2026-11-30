@@ -2,6 +2,9 @@ import uuid
 
 import pytest
 
+from app.core.config import get_settings
+from app.llm.llm_service import LLMTimeoutError, LLMUnavailableError
+
 
 @pytest.fixture()
 def send(client, auth_headers):
@@ -110,3 +113,86 @@ def test_users_cannot_see_each_others_conversations(client, send, create_user, l
     assert client.get(f"/api/conversations/{alice_conversation}", headers=bob).status_code == 404
     # ...and he cannot write into it.
     assert send("Bob sneaking in", alice_conversation, headers=bob).status_code == 404
+
+
+# ---- LLM integration -----------------------------------------------------------
+
+
+def test_reply_comes_from_the_llm(send, fake_llm):
+    body = send("What is a notice period?").json()
+
+    assert body["assistant_message"]["content"] == "Echo: What is a notice period?"
+    assert len(fake_llm.calls) == 1
+
+
+def test_llm_receives_system_prompt_with_user_name(send, fake_llm):
+    send("Hello")
+
+    system = fake_llm.calls[0][0]
+    assert system["role"] == "system"
+    assert "Test User" in system["content"]  # name of the logged-in user
+    assert "Never invent" in system["content"]
+
+
+def test_llm_receives_conversation_history_in_order(send, fake_llm):
+    conversation_id = send("My name is Ravi").json()["conversation_id"]
+
+    send("What is my name?", conversation_id)
+
+    sent = fake_llm.calls[-1]
+    assert [(m["role"], m["content"]) for m in sent[1:]] == [
+        ("user", "My name is Ravi"),
+        ("assistant", "Echo: My name is Ravi"),
+        ("user", "What is my name?"),
+    ]
+
+
+def test_history_is_limited_to_recent_messages(send, fake_llm, monkeypatch):
+    monkeypatch.setattr(get_settings(), "llm_max_history_messages", 2)
+    conversation_id = send("one").json()["conversation_id"]
+    send("two", conversation_id)
+
+    send("three", conversation_id)
+
+    sent = fake_llm.calls[-1]
+    # system + the last 2 stored messages + the new message
+    assert [m["content"] for m in sent] == [sent[0]["content"], "two", "Echo: two", "three"]
+
+
+def test_new_conversations_do_not_see_other_conversations(send, fake_llm):
+    send("Secret in chat A")
+
+    send("Fresh chat B")
+
+    assert len(fake_llm.calls[-1]) == 2  # just system + new message
+
+
+@pytest.mark.parametrize(
+    "error, status",
+    [(LLMUnavailableError(), 503), (LLMTimeoutError(), 504)],
+    ids=["unavailable", "timeout"],
+)
+def test_llm_failure_returns_error_and_saves_nothing(
+    client, send, fake_llm, auth_headers, error, status
+):
+    fake_llm.error = error
+
+    response = send("Will this be saved?")
+
+    assert response.status_code == status
+    assert response.json()["detail"] == error.user_message
+    assert client.get("/api/conversations", headers=auth_headers).json() == []
+
+
+def test_llm_failure_in_existing_conversation_keeps_history_intact(
+    client, send, fake_llm, auth_headers
+):
+    conversation_id = send("First").json()["conversation_id"]
+    fake_llm.error = LLMUnavailableError()
+
+    assert send("Second", conversation_id).status_code == 503
+
+    messages = client.get(f"/api/conversations/{conversation_id}", headers=auth_headers).json()[
+        "messages"
+    ]
+    assert [m["content"] for m in messages] == ["First", "Echo: First"]

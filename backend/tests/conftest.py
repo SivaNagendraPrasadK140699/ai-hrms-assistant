@@ -14,17 +14,51 @@ os.environ["JWT_SECRET_KEY"] = "test-secret-key-that-is-at-least-32-characters-l
 # Pin these so tests do not depend on values in your local backend/.env.
 os.environ["ALLOW_REGISTRATION"] = "true"
 os.environ["ALLOWED_EMAIL_DOMAINS"] = ""
+os.environ["LLM_MODEL"] = "test-model"
+os.environ["LLM_API_KEY"] = "test-llm-key-must-stay-hidden"
+os.environ["LLM_MAX_HISTORY_MESSAGES"] = "10"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.database.base import Base  # noqa: E402
 from app.database.session import SessionLocal, engine  # noqa: E402
+from app.llm.llm_service import get_llm_service  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.user import UserRole  # noqa: E402
 from app.services.auth_service import AuthService  # noqa: E402
 
 TEST_PASSWORD = "correct-horse-battery"
+
+
+class FakeLLM:
+    """Stands in for LLMService: instant, free, and records what it was sent.
+
+    Set `fake_llm.error = SomeLLMError()` in a test to simulate a failure.
+    """
+
+    def __init__(self):
+        self.calls = []  # every `messages` list passed to generate()
+        self.error = None
+
+    def generate(self, messages):
+        self.calls.append(messages)
+        if self.error:
+            raise self.error
+        return f"Echo: {messages[-1]['content']}"
+
+
+@pytest.fixture()
+def fake_llm():
+    """Replace the real LLM with FakeLLM for the duration of a test.
+
+    FastAPI's dependency_overrides swaps a dependency without changing any
+    application code. This is the payoff of injecting LLMService.
+    """
+    fake = FakeLLM()
+    app.dependency_overrides[get_llm_service] = lambda: fake
+    yield fake
+    app.dependency_overrides.pop(get_llm_service, None)
 
 
 @pytest.fixture()
@@ -42,7 +76,8 @@ def db():
 
 
 @pytest.fixture()
-def client(db):
+def client(db, fake_llm):
+    # Depending on fake_llm means no test can ever call a real LLM by accident.
     with TestClient(app) as test_client:  # `with` runs the startup (lifespan) code
         yield test_client
 

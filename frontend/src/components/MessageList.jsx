@@ -1,4 +1,30 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+
+const SLOW_REPLY_MS = 8000;
+
+// Shows "..." and, if the reply is slow, a reassuring note.
+function TypingIndicator() {
+  const [isSlow, setIsSlow] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsSlow(true), SLOW_REPLY_MS);
+    return () => clearTimeout(timer); // cleanup when the reply arrives
+  }, []);
+
+  return (
+    <div className="message message-assistant">
+      <div className="message-role">Assistant</div>
+      <div className="typing-indicator" aria-label="Assistant is typing">
+        <span />
+        <span />
+        <span />
+      </div>
+      {isSlow && (
+        <div className="typing-note">Still thinking… local AI models can take up to a minute.</div>
+      )}
+    </div>
+  );
+}
 
 const SUGGESTIONS = [
   "How many annual leaves are available?",
@@ -40,16 +66,7 @@ export default function MessageList({ messages, isSending }) {
         </div>
       ))}
 
-      {isSending && (
-        <div className="message message-assistant">
-          <div className="message-role">Assistant</div>
-          <div className="typing-indicator" aria-label="Assistant is typing">
-            <span />
-            <span />
-            <span />
-          </div>
-        </div>
-      )}
+      {isSending && <TypingIndicator />}
       <div ref={bottomRef} />
     </div>
   );

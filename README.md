@@ -3,7 +3,23 @@
 A conversational assistant for HRMS: answers HR-policy questions (RAG) and
 performs HRMS operations (AI agent + MCP tools).
 
-**Current status: Phase 2A: JWT login, per-user conversations (placeholder replies, no AI yet).**
+**Current status: Phase 2B: login, per-user conversations, AI replies via an OpenAI-compatible LLM (Ollama locally).**
+
+## LLM setup
+
+The backend uses the official `openai` SDK against any OpenAI-compatible API,
+configured in `backend/.env` (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`).
+
+Local and free with [Ollama](https://ollama.com):
+
+```bash
+ollama list                       # installed models
+ollama pull phi3                  # if missing
+cd backend && python -m app.scripts.check_llm   # smoke test
+```
+
+Local models need free RAM (about 3.5 GB for phi3, 5.5 GB or more for mistral).
+To use OpenAI instead, change the three `LLM_*` values. No code changes are needed.
 
 ## Architecture (target)
 

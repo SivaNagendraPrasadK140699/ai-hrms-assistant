@@ -6,7 +6,7 @@ os.environ directly. Real environment variables take priority over .env.
 
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -41,6 +41,24 @@ class Settings(BaseSettings):
     allow_registration: bool = True
     # Comma-separated, e.g. "mycompany.com,mycompany.in". Empty = any domain.
     allowed_email_domains: str = ""
+
+    # --- LLM (any OpenAI-compatible API) ---
+    # Defaults point at a local Ollama server. For OpenAI use
+    # LLM_BASE_URL=https://api.openai.com/v1 and a real LLM_API_KEY.
+    llm_base_url: str = "http://localhost:11434/v1"
+    llm_model: str = "phi3"
+    # SecretStr hides the value when settings are printed or logged:
+    # repr() shows SecretStr('**********'). Use .get_secret_value() to read it.
+    llm_api_key: SecretStr = SecretStr("ollama")  # Ollama ignores the key
+    # Local models on a CPU can be slow; cloud APIs usually answer in seconds.
+    llm_timeout_seconds: float = Field(default=120, gt=0)
+    # Retries re-send the whole request. 0 for local models (a timeout would
+    # just repeat); 2 is sensible for cloud APIs with occasional hiccups.
+    llm_max_retries: int = Field(default=0, ge=0)
+    llm_temperature: float = Field(default=0.3, ge=0, le=2)  # low = focused, factual
+    llm_max_tokens: int = Field(default=512, gt=0)  # cap on the reply length
+    # How many earlier messages to resend as "memory" (see ChatService).
+    llm_max_history_messages: int = Field(default=10, ge=0)
 
     @field_validator("jwt_secret_key")
     @classmethod

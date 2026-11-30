@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.database.session import get_db
+from app.llm.llm_service import LLMError, LLMService, get_llm_service
 from app.models.user import User
 from app.schemas.chat import (
     ChatRequest,
@@ -26,11 +27,13 @@ router = APIRouter(prefix="/api", tags=["chat"])
 
 
 def get_chat_service(
-    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    llm: LLMService = Depends(get_llm_service),
 ) -> ChatService:
     # The service is created for ONE user, so every query it runs is
     # automatically limited to that user's conversations.
-    return ChatService(db, current_user)
+    return ChatService(db, current_user, llm)
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -44,6 +47,9 @@ def send_message(
         )
     except ConversationNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    except LLMError as exc:
+        # Details are already logged by LLMService; the user gets a safe message.
+        raise HTTPException(exc.status_code, detail=exc.user_message)
 
     return ChatResponse(
         conversation_id=conversation.id,

@@ -1,7 +1,8 @@
 """Business logic for conversations and messages.
 
-Routes call this service; the service talks to the database. Routes never
-touch the ORM directly, which keeps HTTP concerns and business rules apart.
+Routes call this service; the service talks to the database and the LLM.
+Routes never touch the ORM or the LLM directly, which keeps HTTP concerns
+and business rules apart.
 
 A ChatService instance acts for ONE user. Every query filters by that user,
 so one user can never read or write another user's conversations.
@@ -13,6 +14,9 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
+from app.llm.llm_service import ChatMessage, LLMService
+from app.llm.prompts import build_system_prompt
 from app.models.conversation import Conversation, Message, MessageRole, utcnow
 from app.models.user import User
 
@@ -30,32 +34,37 @@ class ConversationNotFoundError(Exception):
 
 
 class ChatService:
-    def __init__(self, db: Session, user: User) -> None:
+    def __init__(self, db: Session, user: User, llm: LLMService) -> None:
         self.db = db
         self.user = user
+        self.llm = llm
 
     # ---- Public API -------------------------------------------------------
 
     def send_message(
         self, text: str, conversation_id: uuid.UUID | None = None
     ) -> tuple[Conversation, Message, Message]:
-        """Store the user's message, generate a reply, store it, return all three."""
-        if conversation_id is None:
+        """Ask the LLM for a reply, then store the user's message and the reply.
+
+        Raises LLMError if the LLM fails. In that case NOTHING is saved: the
+        LLM is called before anything is written, so there is nothing to undo.
+        """
+        conversation = self.get_conversation(conversation_id) if conversation_id else None
+
+        # 1. Ask the LLM (slow, may fail). Database untouched so far.
+        reply_text = self.llm.generate(self._build_llm_messages(conversation, text))
+
+        # 2. Success: save everything in one transaction.
+        if conversation is None:
             conversation = Conversation(user_id=self.user.id, title=self._make_title(text))
             self.db.add(conversation)
             logger.info("User %s started a new conversation", self.user.id)
-        else:
-            conversation = self.get_conversation(conversation_id)
 
         user_message = Message(conversation=conversation, role=MessageRole.USER, content=text)
-        self.db.add(user_message)
-
-        reply_text = self._generate_reply(conversation, text)
         assistant_message = Message(
             conversation=conversation, role=MessageRole.ASSISTANT, content=reply_text
         )
-        self.db.add(assistant_message)
-
+        self.db.add_all([user_message, assistant_message])
         conversation.updated_at = utcnow()  # so the sidebar shows recent chats first
         self.db.commit()
 
@@ -89,13 +98,24 @@ class ChatService:
             return first_line
         return first_line[: TITLE_MAX_LENGTH - 1].rstrip() + "…"
 
-    def _generate_reply(self, conversation: Conversation, text: str) -> str:
-        """PHASE 1 PLACEHOLDER.
+    def _build_llm_messages(
+        self, conversation: Conversation | None, new_text: str
+    ) -> list[ChatMessage]:
+        """Build the full prompt: system prompt + recent history + new message.
 
-        Phase 2 replaces this body with a call to the LLM service, passing the
-        conversation history. Nothing else in the app needs to change.
+        LLMs are stateless: they remember nothing between calls. "Memory" works
+        because we resend the recent conversation every time. We keep only the
+        last N messages so the prompt fits the model's context window and
+        stays fast (and cheap, on paid APIs).
         """
-        return (
-            f'You said: "{text}"\n\n'
-            "(This is a placeholder reply. The AI assistant will be connected in Phase 2.)"
-        )
+        messages: list[ChatMessage] = [
+            {"role": "system", "content": build_system_prompt(self.user)}
+        ]
+
+        max_history = get_settings().llm_max_history_messages
+        if conversation is not None and max_history > 0:
+            for message in conversation.messages[-max_history:]:
+                messages.append({"role": message.role.value, "content": message.content})
+
+        messages.append({"role": "user", "content": new_text})
+        return messages
