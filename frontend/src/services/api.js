@@ -23,8 +23,11 @@ export function setUnauthorizedHandler(handler) {
 
 // ---- Core request helper -----------------------------------------------------
 
-async function request(path, { auth = true, ...options } = {}) {
-  const headers = { "Content-Type": "application/json", ...options.headers };
+async function request(path, { auth = true, raw = false, ...options } = {}) {
+  // For file uploads (FormData) the browser must set Content-Type itself,
+  // including the multipart "boundary" that separates the form fields.
+  const isForm = options.body instanceof FormData;
+  const headers = { ...(isForm ? {} : { "Content-Type": "application/json" }), ...options.headers };
   const token = tokenStorage.get();
   if (auth && token) {
     headers.Authorization = `Bearer ${token}`;
@@ -46,6 +49,8 @@ async function request(path, { auth = true, ...options } = {}) {
   if (!response.ok) {
     throw new Error(await extractErrorMessage(response));
   }
+  if (raw) return response; // caller reads the body itself (e.g. a PDF blob)
+  if (response.status === 204) return null; // "No Content" (e.g. after DELETE)
   return response.json();
 }
 
@@ -92,4 +97,33 @@ export const api = {
   listConversations: () => request("/api/conversations"),
 
   getConversation: (conversationId) => request(`/api/conversations/${conversationId}`),
+
+  // ---- HR documents (upload/list/delete: HR & admin only) ----
+
+  listDocuments: () => request("/api/documents"),
+
+  uploadDocument: (file, title) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (title) form.append("title", title);
+    return request("/api/documents", { method: "POST", body: form });
+  },
+
+  deleteDocument: (documentId) => request(`/api/documents/${documentId}`, { method: "DELETE" }),
+
+  // The PDF endpoint needs our Authorization header, so a plain <a href> link
+  // would not work. Instead we download it with fetch() and open it locally.
+  openDocument: async (documentId, page) => {
+    // Open the tab immediately (inside the click), or popup blockers stop it.
+    const tab = window.open("", "_blank");
+    try {
+      const response = await request(`/api/documents/${documentId}/file`, { raw: true });
+      const url = URL.createObjectURL(await response.blob());
+      // "#page=N" makes the browser's PDF viewer jump to the cited page.
+      tab.location.href = page ? `${url}#page=${page}` : url;
+    } catch (err) {
+      tab.close();
+      throw err;
+    }
+  },
 };

@@ -12,6 +12,8 @@ export default function Sidebar({
   activeConversationId,
   onSelect,
   onNewConversation,
+  onOpenDocuments, // null for users who may not manage documents
+  isDocumentsOpen,
   disabled,
   user,
   onLogout,
@@ -23,6 +25,15 @@ export default function Sidebar({
         <button className="new-chat-btn" onClick={onNewConversation} disabled={disabled}>
           + New conversation
         </button>
+        {onOpenDocuments && (
+          <button
+            className={`new-chat-btn documents-nav-btn ${isDocumentsOpen ? "active" : ""}`}
+            onClick={onOpenDocuments}
+            disabled={disabled}
+          >
+            📄 HR Documents
+          </button>
+        )}
       </div>
 
       <nav className="conversation-list" aria-label="Chat history">

@@ -17,6 +17,7 @@ import openai
 from openai import OpenAI
 
 from app.core.config import Settings, get_settings
+from app.core.errors import AIServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +34,8 @@ class ChatMessage(TypedDict):
 # Technical details go to the logs, not to the browser.
 
 
-class LLMError(Exception):
-    status_code = 503
-    user_message = "The AI assistant is unavailable right now. Please try again shortly."
+class LLMError(AIServiceError):
+    """Base for all LLM failures (inherits status_code / user_message)."""
 
 
 class LLMUnavailableError(LLMError):

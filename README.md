@@ -3,7 +3,23 @@
 A conversational assistant for HRMS: answers HR-policy questions (RAG) and
 performs HRMS operations (AI agent + MCP tools).
 
-**Current status: Phase 2B: login, per-user conversations, AI replies via an OpenAI-compatible LLM (Ollama locally).**
+**Current status: Phase 3: RAG. HR/admins upload policy PDFs, and the assistant answers from them with page citations.**
+
+## HR policy documents (RAG)
+
+1. Log in as an `hr` or `admin` user and open **📄 HR Documents** in the sidebar.
+2. Upload a PDF. Try the fictional sample: `documents/hr-policies/sample_hr_policy.pdf`.
+3. Ask policy questions in the chat. Answers cite sources such as `[1] Nimbus HR Policy, p. 2`.
+   Click a source to open the PDF at that page.
+
+Pipeline: PDF → text per page (pypdf) → overlapping chunks → embeddings
+(`all-minilm` via Ollama = all-MiniLM-L6-v2) → FAISS index (`backend/data/faiss.index`),
+with the chunk text stored in PostgreSQL. Tune it with `CHUNK_SIZE`, `CHUNK_OVERLAP`, `RAG_TOP_K` and `RAG_MIN_SCORE`.
+
+```bash
+ollama pull all-minilm                      # embedding model (45 MB)
+python -m app.scripts.rebuild_index         # re-embed all chunks (after changing EMBEDDING_MODEL)
+```
 
 ## LLM setup
 
@@ -126,5 +142,10 @@ Tests use a temporary SQLite database and do not touch PostgreSQL.
 | POST | `/api/chat` 🔒 | Send `{message, conversation_id?}`; returns both messages |
 | GET | `/api/conversations` 🔒 | Your conversations (most recent first) |
 | GET | `/api/conversations/{id}` 🔒 | One of your conversations with messages |
+
+| POST | `/api/documents` 🔒 HR/admin | Upload a PDF (multipart: `file`, optional `title`) |
+| GET | `/api/documents` 🔒 HR/admin | List documents |
+| GET | `/api/documents/{id}/file` 🔒 | Download/view the PDF (any logged-in user) |
+| DELETE | `/api/documents/{id}` 🔒 HR/admin | Delete a document, its chunks and vectors |
 
 In Swagger (`/docs`): call `/api/auth/login`, copy `access_token`, click **Authorize**, paste it.

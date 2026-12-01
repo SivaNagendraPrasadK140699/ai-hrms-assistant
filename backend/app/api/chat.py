@@ -11,9 +11,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.config import get_settings
+from app.core.errors import AIServiceError
 from app.database.session import get_db
-from app.llm.llm_service import LLMError, LLMService, get_llm_service
+from app.llm.llm_service import LLMService, get_llm_service
 from app.models.user import User
+from app.rag.embeddings import EmbeddingService, get_embedding_service
+from app.rag.retrieval import Retriever
+from app.rag.vector_store import FaissVectorStore, get_vector_store
 from app.schemas.chat import (
     ChatRequest,
     ChatResponse,
@@ -30,10 +35,13 @@ def get_chat_service(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     llm: LLMService = Depends(get_llm_service),
+    embedder: EmbeddingService = Depends(get_embedding_service),
+    store: FaissVectorStore = Depends(get_vector_store),
 ) -> ChatService:
     # The service is created for ONE user, so every query it runs is
     # automatically limited to that user's conversations.
-    return ChatService(db, current_user, llm)
+    retriever = Retriever(db, embedder, store, get_settings())
+    return ChatService(db, current_user, llm, retriever)
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -47,8 +55,9 @@ def send_message(
         )
     except ConversationNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Conversation not found")
-    except LLMError as exc:
-        # Details are already logged by LLMService; the user gets a safe message.
+    except AIServiceError as exc:
+        # LLM or embedding failure. Details are already logged where it was
+        # raised; the user gets a safe message.
         raise HTTPException(exc.status_code, detail=exc.user_message)
 
     return ChatResponse(

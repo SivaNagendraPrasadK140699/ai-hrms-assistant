@@ -23,6 +23,14 @@ class ChatRequest(BaseModel):
     conversation_id: uuid.UUID | None = None
 
 
+class SourceOut(BaseModel):
+    """A document page an assistant reply was based on (a citation)."""
+
+    document_id: uuid.UUID
+    title: str
+    page: int
+
+
 class MessageOut(BaseModel):
     # from_attributes lets Pydantic read values from a SQLAlchemy object.
     model_config = ConfigDict(from_attributes=True)
@@ -30,6 +38,7 @@ class MessageOut(BaseModel):
     id: uuid.UUID
     role: MessageRole
     content: str
+    sources: list[SourceOut] | None = None
     created_at: datetime
 
 

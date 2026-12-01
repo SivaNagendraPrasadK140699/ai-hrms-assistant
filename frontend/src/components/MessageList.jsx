@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { api } from "../services/api";
 
 const SLOW_REPLY_MS = 8000;
 
@@ -29,8 +30,36 @@ function TypingIndicator() {
 const SUGGESTIONS = [
   "How many annual leaves are available?",
   "What is the work-from-home policy?",
-  "Get details for employee EMP001",
+  "What is the notice period for confirmed employees?",
 ];
+
+// Citations under an assistant reply. Clicking one opens the PDF at that page,
+// so users can check the answer against the original policy.
+function Sources({ sources }) {
+  async function open(source) {
+    try {
+      await api.openDocument(source.document_id, source.page);
+    } catch (err) {
+      window.alert(`Could not open the document: ${err.message}`);
+    }
+  }
+
+  return (
+    <div className="message-sources">
+      <span>Sources:</span>
+      {sources.map((source, i) => (
+        <button
+          key={`${source.document_id}-${source.page}`}
+          className="source-chip"
+          onClick={() => open(source)}
+          title="Open the document at this page"
+        >
+          [{i + 1}] {source.title}, p. {source.page}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export default function MessageList({ messages, isSending }) {
   const bottomRef = useRef(null);
@@ -44,7 +73,7 @@ export default function MessageList({ messages, isSending }) {
     return (
       <div className="chat-empty">
         <h2>How can I help you today?</h2>
-        <p>Ask about HR policies or employee information. For example:</p>
+        <p>Ask about the company's HR policies. For example:</p>
         <ul>
           {SUGGESTIONS.map((s) => (
             <li key={s}>{s}</li>
@@ -63,6 +92,7 @@ export default function MessageList({ messages, isSending }) {
         >
           <div className="message-role">{message.role === "user" ? "You" : "Assistant"}</div>
           <div className="message-content">{message.content}</div>
+          {message.sources?.length > 0 && <Sources sources={message.sources} />}
         </div>
       ))}
 

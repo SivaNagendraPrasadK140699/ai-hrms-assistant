@@ -10,4 +10,10 @@ alembic>=1.14
 PyJWT>=2.10
 pwdlib[argon2]>=0.2
 # LLM client. Works with OpenAI and any OpenAI-compatible server (Ollama, etc.)
+# Also used for embeddings (/v1/embeddings).
 openai>=1.60
+# RAG: PDF text extraction, vector similarity search, file uploads
+pypdf>=5.0
+faiss-cpu>=1.9
+numpy>=1.26
+python-multipart>=0.0.18

@@ -5,8 +5,9 @@ os.environ directly. Real environment variables take priority over .env.
 """
 
 from functools import lru_cache
+from pathlib import Path
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -59,6 +60,30 @@ class Settings(BaseSettings):
     llm_max_tokens: int = Field(default=512, gt=0)  # cap on the reply length
     # How many earlier messages to resend as "memory" (see ChatService).
     llm_max_history_messages: int = Field(default=10, ge=0)
+    # ...and at most this many characters of history. Small local models have
+    # small context windows; when a prompt is too long, Ollama silently drops
+    # the START of it, which is where our system prompt and rules live.
+    llm_max_history_chars: int = Field(default=6000, ge=0)
+
+    # --- Embeddings (any OpenAI-compatible /v1/embeddings API) ---
+    # all-minilm in Ollama = sentence-transformers/all-MiniLM-L6-v2 (384 numbers).
+    # Changing the model changes the vectors: run `python -m app.scripts.rebuild_index`.
+    embedding_base_url: str = "http://localhost:11434/v1"
+    embedding_model: str = "all-minilm"
+    embedding_api_key: SecretStr = SecretStr("ollama")
+    embedding_timeout_seconds: float = Field(default=60, gt=0)
+    embedding_batch_size: int = Field(default=32, gt=0)  # chunks per API call
+
+    # --- RAG ---
+    # Uploaded PDFs and the FAISS index live here (relative to backend/, git-ignored).
+    data_dir: Path = Path("data")
+    max_upload_size_mb: int = Field(default=10, gt=0)
+    chunk_size: int = Field(default=800, ge=200)  # characters per chunk
+    chunk_overlap: int = Field(default=150, ge=0)  # characters shared with the previous chunk
+    rag_top_k: int = Field(default=4, gt=0)  # chunks retrieved per question
+    # Cosine similarity from -1 to 1. Chunks scoring below this are treated as
+    # "not relevant", so the assistant says it can't find the answer.
+    rag_min_score: float = Field(default=0.25, ge=-1, le=1)
 
     @field_validator("jwt_secret_key")
     @classmethod
@@ -68,6 +93,20 @@ class Settings(BaseSettings):
                 "JWT_SECRET_KEY is still the placeholder from .env.example; generate a real one"
             )
         return value
+
+    @model_validator(mode="after")
+    def _check_chunk_overlap(self) -> "Settings":
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
+        return self
+
+    @property
+    def documents_dir(self) -> Path:
+        return self.data_dir / "documents"
+
+    @property
+    def faiss_index_path(self) -> Path:
+        return self.data_dir / "faiss.index"
 
     @property
     def cors_origin_list(self) -> list[str]:

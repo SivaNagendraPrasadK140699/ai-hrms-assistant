@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, Uuid
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -67,6 +67,10 @@ class Message(Base):
         )
     )
     content: Mapped[str] = mapped_column(Text)
+    # For assistant replies grounded in HR documents: which documents/pages were
+    # used, e.g. [{"document_id": "...", "title": "Leave Policy", "page": 3}].
+    # Stored as a snapshot so citations still display if a document is deleted.
+    sources: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
