@@ -154,7 +154,10 @@ def _cited_sources(reply: str, excerpts: list[RetrievedChunk]) -> list[dict]:
     """
     if not excerpts:
         return []
-    cited = {int(n) for n in re.findall(r"\[(\d+)\]", reply) if 1 <= int(n) <= len(excerpts)}
+    # Models write citations as [1], and some as 【1】 (full-width brackets).
+    cited = {
+        int(n) for n in re.findall(r"[\[【](\d+)[\]】]", reply) if 1 <= int(n) <= len(excerpts)
+    }
     chosen = [c for i, c in enumerate(excerpts, start=1) if not cited or i in cited]
 
     sources: list[dict] = []

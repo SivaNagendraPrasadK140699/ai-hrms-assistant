@@ -65,6 +65,15 @@ def test_only_cited_sources_are_shown(client, auth_headers, fake_llm, policy_upl
     assert len(body["assistant_message"]["sources"]) == 1
 
 
+def test_full_width_bracket_citations_are_recognised(client, auth_headers, fake_llm, policy_uploaded):
+    # Some models (e.g. gpt-oss) cite as 【2】 instead of [2].
+    fake_llm.generate = lambda messages: "Employees may work from home two days【2】."
+
+    body = ask(client, auth_headers, "employees annual leave work from home days per week").json()
+
+    assert len(body["assistant_message"]["sources"]) == 1
+
+
 def test_unrelated_question_gets_no_excerpts(client, auth_headers, fake_llm, policy_uploaded):
     body = ask(client, auth_headers, "Recommend a good pizza recipe").json()
 
