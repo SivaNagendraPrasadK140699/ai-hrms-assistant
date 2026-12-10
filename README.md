@@ -119,15 +119,75 @@ npm run dev
 
 Open http://localhost:5173
 
+### 4. Mock HRMS API (Phase 4)
+
+A separate service that stands in for a company's real HRMS. It owns the
+fictional employee, onboarding and leave data in its own database (`hrms_core`),
+and the MCP server calls it. Every route except `/health` needs the header
+`X-API-Key`.
+
+```bash
+docker exec hrms-postgres createdb -U hrms hrms_core   # once
+cd hrms-api
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env            # then set HRMS_API_KEY (see the comment in the file)
+python -m app.scripts.seed      # tables + 6 fictional employees (--reset to start over)
+uvicorn app.main:app --reload --port 8001
+```
+
+Swagger: http://localhost:8001/docs (click **Authorize** and paste the API key).
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/health` | Status (no key needed) |
+| GET | `/employees?q=&department=&status=&limit=` | Search by name, email or code |
+| POST | `/employees` | Create; the code (EMP0007) is generated |
+| GET | `/employees/{code}` | One employee |
+| PATCH | `/employees/{code}` | Partial update (only the fields sent) |
+| POST | `/employees/{code}/onboarding` | Start onboarding (creates the 7-task checklist) |
+| GET | `/employees/{code}/onboarding` | Onboarding status and tasks |
+| PATCH | `/employees/{code}/onboarding/tasks/{id}` | `{status: completed \| pending}` |
+| GET | `/employees/{code}/leave?year=` | Leave balances (default: this year) |
+
+### 5. MCP server (Phase 4)
+
+Exposes HRMS operations as MCP tools for the AI agent. It holds no data: every
+tool calls the HRMS API above (which must be running).
+
+```bash
+cd mcp-server
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env            # set HRMS_API_KEY = the same key as in hrms-api/.env
+python -m app.server            # MCP endpoint: http://127.0.0.1:8100/mcp
+```
+
+- Health (includes whether the HRMS is reachable): http://127.0.0.1:8100/health
+- Try the tools by hand with the MCP Inspector: `npx @modelcontextprotocol/inspector`,
+  then choose transport **Streamable HTTP** and URL `http://127.0.0.1:8100/mcp`.
+
+| Tool | Kind | Calls |
+|---|---|---|
+| `search_employees` | read | `GET /employees` (compact summary) |
+| `get_employee` | read | `GET /employees/{code}` |
+| `create_employee` | write | `POST /employees` |
+| `update_employee` | write | `PATCH /employees/{code}` |
+| `start_onboarding` | write | `POST /employees/{code}/onboarding` |
+| `get_onboarding_status` | read | `GET /employees/{code}/onboarding` |
+| `get_employee_leave` | read | `GET /employees/{code}/leave` |
+
 ## Tests
 
 ```bash
-cd backend
-source .venv/bin/activate
-pytest -v
+cd backend && source .venv/bin/activate && pytest -v
+cd hrms-api && source .venv/bin/activate && pytest -v
+cd mcp-server && source .venv/bin/activate && pytest -v   # no running services needed
 ```
 
-Tests use a temporary SQLite database and do not touch PostgreSQL.
+Tests use temporary SQLite databases and do not touch PostgreSQL.
 
 ## API
 
@@ -142,7 +202,6 @@ Tests use a temporary SQLite database and do not touch PostgreSQL.
 | POST | `/api/chat` 🔒 | Send `{message, conversation_id?}`; returns both messages |
 | GET | `/api/conversations` 🔒 | Your conversations (most recent first) |
 | GET | `/api/conversations/{id}` 🔒 | One of your conversations with messages |
-
 | POST | `/api/documents` 🔒 HR/admin | Upload a PDF (multipart: `file`, optional `title`) |
 | GET | `/api/documents` 🔒 HR/admin | List documents |
 | GET | `/api/documents/{id}/file` 🔒 | Download/view the PDF (any logged-in user) |
